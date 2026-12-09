@@ -6,7 +6,7 @@
   }
   @if (loading) {
     <div class="loading-overlay">
-      <ion-spinner name="crescent" color="light"></ion-spinner>
+      <div class="loading-state"><span class="loading-brand">V</span><ion-spinner name="crescent" color="light"></ion-spinner><h1>Opening your display</h1><p>Loading assigned content…</p></div>
     </div>
   }
 
@@ -15,6 +15,7 @@
     <iframe
       #kioskFrame
       class="kiosk-frame"
+      title="Assigned kiosk content"
       [src]="safeUrl"
       (load)="onFrameLoad()"
       allow="autoplay; fullscreen"

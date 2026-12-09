@@ -65,6 +65,9 @@ export interface DeviceConfig {
   takeScreenshotEverySeconds: number | null;
   autoUpdate: boolean;
   zoomLevel: number;
+  rotationDegrees: number;
+  displayResolution: string;
+  contentTheme: 'light' | 'dark';
   allowedSsids: string[];
 }
 

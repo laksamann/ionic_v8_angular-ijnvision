@@ -2,7 +2,6 @@ import { Injectable, signal } from '@angular/core';
 import { StorageService } from './storage.service';
 import { ApiService } from './api.service';
 import { DeviceName } from '../plugins/device-name.plugin';
-import { DisplayMode } from '../plugins/display-mode.plugin';
 import type { DeviceCreds, DeviceConfig } from '../models/types';
 import { environment } from '../../environments/environment';
 import { resolveAppVersion } from './app-version';
@@ -20,6 +19,9 @@ const DEFAULT_CONFIG: DeviceConfig = {
   takeScreenshotEverySeconds: null,
   autoUpdate: true,
   zoomLevel: DEFAULT_ZOOM,
+  rotationDegrees: 0,
+  displayResolution: 'auto',
+  contentTheme: 'light',
   allowedSsids: [],
 };
 
@@ -47,7 +49,7 @@ export class AppStateService {
     try {
       console.log('[kiosk] starting, server =', this.serverUrl);
       await resolveAppVersion();
-      await this.applyDisplayMode();
+
 
       const previousServer = await this.storage.getServerUrl();
       if (previousServer && previousServer.replace(/\/+$/, '') !== this.serverUrl) {
@@ -110,20 +112,14 @@ export class AppStateService {
     }
   }
 
-  /** Saves the user-facing settings to the server and MySQL. Clearing the
-   * legacy local override keys makes the returned server config authoritative
-   * immediately and on every future launch. */
+  /** Devices may update content appearance; operational settings are admin-only. */
   async updateConfigFromDevice(
-    patch: Partial<Pick<DeviceConfig, 'homepage' | 'zoomLevel'>>
+    patch: Partial<Pick<DeviceConfig, 'contentTheme'>>
   ): Promise<DeviceConfig> {
     const creds = this.creds();
     if (!creds) throw new Error('device is not registered');
 
     const result = await this.api.updateMyConfig(creds, patch);
-    const clearLegacyOverrides: Promise<void>[] = [];
-    if ('homepage' in patch) clearLegacyOverrides.push(this.storage.setUrlOverride(null));
-    if ('zoomLevel' in patch) clearLegacyOverrides.push(this.storage.setZoomOverride(null));
-    await Promise.all(clearLegacyOverrides);
     await this.applyRemoteConfig(result.config);
     return this.remoteConfig();
   }
@@ -178,6 +174,9 @@ export class AppStateService {
       autoUpdate:
         typeof candidate.autoUpdate === 'boolean' ? candidate.autoUpdate : DEFAULT_CONFIG.autoUpdate,
       zoomLevel,
+      rotationDegrees: [0, 90, 180, 270].includes(candidate.rotationDegrees) ? candidate.rotationDegrees : 0,
+      displayResolution: typeof candidate.displayResolution === 'string' && /^(auto|\d{3,5}x\d{3,5})$/.test(candidate.displayResolution) ? candidate.displayResolution : 'auto',
+      contentTheme: candidate.contentTheme === 'dark' ? 'dark' : 'light',
       allowedSsids: Array.isArray(candidate.allowedSsids)
         ? [...new Set(candidate.allowedSsids.filter((ssid): ssid is string => typeof ssid === 'string').map((ssid) => ssid.trim()).filter(Boolean))]
         : [],
@@ -227,27 +226,6 @@ export class AppStateService {
     } catch (err) {
       console.log('[kiosk] getStableId unavailable:', err);
       return null;
-    }
-  }
-
-  /**
-   * Applies either a manually-pinned display mode (set from the settings
-   * screen) or auto-selects the highest resolution the connected TV
-   * reports supporting over HDMI. Runs once at boot — this plugin call is
-   * Android-only, so it silently no-ops on a plain browser.
-   */
-  private async applyDisplayMode(): Promise<void> {
-    try {
-      const pinnedModeId = await this.storage.getDisplayModeId();
-      if (pinnedModeId !== null) {
-        await DisplayMode.setMode({ modeId: pinnedModeId });
-        console.log('[kiosk] applied pinned display mode:', pinnedModeId);
-      } else {
-        const result = await DisplayMode.setHighestResolution();
-        console.log('[kiosk] auto-selected highest display mode:', result);
-      }
-    } catch (err) {
-      console.log('[kiosk] DisplayMode plugin unavailable (expected in a browser):', err);
     }
   }
 

@@ -3,6 +3,8 @@ package com.kiosktvapp;
 import android.net.http.SslError;
 import android.net.Uri;
 import android.view.View;
+import android.view.ContextThemeWrapper;
+import lm.ijn.kiosktvapp.R;
 import android.view.ViewGroup;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebView;
@@ -98,34 +100,39 @@ public class KioskWebViewPlugin extends Plugin {
   private boolean navigationAllowed = false;
   private boolean cursorVisible = false;
   private String lockedOrigin = null;
+  private String contentTheme = "light";
+  private boolean forwardingPageKey = false;
 
   private WebView ensureWebView() {
     if (kioskWebView == null) {
-      kioskWebView = new WebView(getContext()) {
+      ContextThemeWrapper contentContext = new ContextThemeWrapper(getActivity(),
+        "dark".equals(contentTheme) ? R.style.KioskContentDark : R.style.KioskContentLight);
+      kioskWebView = new WebView(contentContext) {
         @Override
         public boolean dispatchKeyEvent(KeyEvent event) {
-          if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-            if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT) {
-              KioskWebViewPlugin.this.moveCarousel(-1);
-              return true;
+          if (forwardingPageKey) return super.dispatchKeyEvent(event);
+          int key = event.getKeyCode();
+          boolean horizontal = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
+          boolean vertical = key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN;
+          if (horizontal || vertical) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+              if (horizontal) routeHorizontalKey(new KeyEvent(event), key == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
+              else movePageFocus(key == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1);
             }
-            if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT) {
-              KioskWebViewPlugin.this.moveCarousel(1);
-              return true;
-            }
-            // A kiosk page is not meant to be vertically scrolled. Letting
-            // WebView handle Up/Down moves the document even when there is no
-            // focusable control, exposing the empty area below short pages.
-            if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP ||
-                event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
-              KioskWebViewPlugin.this.resetDocumentScroll();
-              return true;
-            }
+            // Consume releases/repeats too so held keys cannot scroll the page.
+            return true;
           }
           return super.dispatchKeyEvent(event);
         }
       };
-      kioskWebView.setBackgroundColor(android.graphics.Color.BLACK);
+      kioskWebView.setBackgroundColor("dark".equals(contentTheme)
+        ? android.graphics.Color.rgb(11, 22, 38) : android.graphics.Color.WHITE);
+      if (Build.VERSION.SDK_INT >= 33) {
+        kioskWebView.getSettings().setAlgorithmicDarkeningAllowed("dark".equals(contentTheme));
+      } else if (Build.VERSION.SDK_INT >= 29) {
+        kioskWebView.getSettings().setForceDark("dark".equals(contentTheme)
+          ? WebSettings.FORCE_DARK_ON : WebSettings.FORCE_DARK_OFF);
+      }
       kioskWebView.getSettings().setJavaScriptEnabled(true);
       kioskWebView.getSettings().setDomStorageEnabled(true);
       kioskWebView.getSettings().setDatabaseEnabled(true);
@@ -272,6 +279,50 @@ public class KioskWebViewPlugin extends Plugin {
       }
     });
     call.resolve();
+  }
+
+  /** Sets only the content WebView theme, independent of the settings UI. */
+  @PluginMethod
+  public void setContentTheme(PluginCall call) {
+    String theme = call.getString("theme");
+    if (!"light".equals(theme) && !"dark".equals(theme)) {
+      call.reject("theme must be light or dark");
+      return;
+    }
+    getActivity().runOnUiThread(() -> {
+      if (!theme.equals(contentTheme)) {
+        contentTheme = theme;
+        // Chromium derives prefers-color-scheme from the creation context.
+        if (kioskWebView != null) {
+          String url = kioskWebView.getUrl();
+          boolean visible = kioskWebView.getVisibility() == View.VISIBLE;
+          kioskWebView.stopLoading();
+          ((ViewGroup) kioskWebView.getParent()).removeView(kioskWebView);
+          kioskWebView.destroy();
+          kioskWebView = null;
+          if (loadProgress != null) {
+            ((ViewGroup) loadProgress.getParent()).removeView(loadProgress);
+            loadProgress = null;
+          }
+          WebView replacement = ensureWebView();
+          if (url != null) replacement.loadUrl(url);
+          replacement.setVisibility(visible ? View.VISIBLE : View.GONE);
+          if (visible) { replacement.bringToFront(); replacement.requestFocus(); }
+        }
+      }
+      applyContentTheme();
+      call.resolve();
+    });
+  }
+
+  private void applyContentTheme() {
+    if (kioskWebView == null) return;
+    String theme = "dark".equals(contentTheme) ? "dark" : "light";
+    kioskWebView.evaluateJavascript("(function(){var t='" + theme + "';var r=document.documentElement;"
+      + "r.setAttribute('data-bs-theme',t);r.setAttribute('data-bs-theme-mode',t);"
+      + "r.setAttribute('data-theme',t);r.style.colorScheme=t;"
+      + "try{localStorage.setItem('data-bs-theme',t);}catch(e){}"
+      + "window.dispatchEvent(new CustomEvent('kiosk:theme-change',{detail:{theme:t}}));})()", null);
   }
 
   /**
@@ -424,6 +475,41 @@ public class KioskWebViewPlugin extends Plugin {
         "';if(document.body){document.body.style.cursor='" + cursor + "';}})()",
       null
     );
+  }
+
+  /** Filters take priority over slides; text fields keep native caret behavior. */
+  private void routeHorizontalKey(KeyEvent event, int direction) {
+    if (kioskWebView == null) return;
+    WebView target = kioskWebView;
+    target.evaluateJavascript("(function(d){var e=document.activeElement;"
+      + "if(e&&e.tagName==='SELECT'&&!e.disabled){"
+      + "var options=Array.prototype.slice.call(e.options),i=e.selectedIndex+d;"
+      + "while(i>=0&&i<options.length){if(!options[i].disabled&&!options[i].hidden&&!(options[i].parentElement.tagName==='OPTGROUP'&&options[i].parentElement.disabled)){"
+      + "e.selectedIndex=i;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));break;}i+=d;}return 'filter';}"
+      + "if(e&&(e.isContentEditable||e.matches('input,textarea,[role=slider],[role=combobox],[role=listbox]')))return 'native';"
+      + "return 'slide';})(" + direction + ")", result -> {
+        if (target != kioskWebView) return;
+        if (org.json.JSONObject.quote("native").equals(result)) {
+          forwardingPageKey = true;
+          try {
+            target.dispatchKeyEvent(event);
+            target.dispatchKeyEvent(KeyEvent.changeAction(event, KeyEvent.ACTION_UP));
+          } finally { forwardingPageKey = false; }
+        } else if (org.json.JSONObject.quote("slide").equals(result)) {
+          moveCarousel(direction);
+        }
+      });
+  }
+
+  /** Lets a TV remote reach filter and alert controls without scrolling. */
+  private void movePageFocus(int direction) {
+    if (kioskWebView == null) return;
+    kioskWebView.evaluateJavascript("(function(d){"
+      + "var items=Array.prototype.slice.call(document.querySelectorAll('button:not(:disabled),select:not(:disabled),input:not(:disabled),a[href],[tabindex=\"0\"]'));"
+      + "items=items.filter(function(e){return e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';});"
+      + "if(!items.length)return;var i=items.indexOf(document.activeElement);"
+      + "i=i<0?(d>0?0:items.length-1):Math.max(0,Math.min(items.length-1,i+d));"
+      + "items[i].focus({preventScroll:true});window.scrollTo(0,0);})(" + direction + ")", null);
   }
 
   /** Maps TV D-pad Left/Right to the common carousel APIs and controls used
@@ -654,6 +740,7 @@ public class KioskWebViewPlugin extends Plugin {
       // content-level and gets freshly applied on every fetch
       // automatically). The virtual canvas remains full 1920x1080 so short
       // pages still occupy a real browser-sized viewport.
+      applyContentTheme();
       applyCursorStyle();
       applyFullBleedPageStyle();
       stabilizeDashboardClock();

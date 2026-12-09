@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-function load(file, dependencies) {
+function load(file, dependencies, globals = {}) {
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, experimentalDecorators: true },
   }).outputText;
@@ -12,7 +12,7 @@ function load(file, dependencies) {
   vm.runInNewContext(code, { exports, require: name => {
     if (!(name in dependencies)) throw new Error(`Unexpected dependency: ${name}`);
     return dependencies[name];
-  }, console: { log() {} }, URL });
+  }, console: { log() {} }, URL, ...globals });
   return exports;
 }
 const angular = { Injectable: () => value => value, signal: initial => {
@@ -75,3 +75,42 @@ for (const changed of [false, true]) {
     assert.equal(values.get('kiosk:serverUrl'), current);
   });
 }
+
+test('remote display settings choose a supported mode and report unsupported resolutions', async () => {
+  const calls = [];
+  const native = {};
+  for (const method of ['setZoom', 'setRotation', 'setContentTheme', 'setNavigationAllowed', 'setCursorVisible']) {
+    native[method] = async options => { calls.push([method, options]); };
+  }
+  const { KioskPage } = load('src/app/pages/kiosk/kiosk.page.ts', {
+    '@angular/core': { Component: () => value => value, ViewChild: () => () => {} },
+    '@angular/platform-browser': {},
+    '@capacitor/core': { Capacitor: { getPlatform: () => 'android' } },
+    '@capacitor/app': {}, '@ionic/angular': {},
+    '../../services/app-state.service': {}, '../../services/api.service': {},
+    '../../services/kiosk-socket.service': {}, '../../services/storage.service': {},
+    '../../services/app-version': {},
+    '../../plugins/kiosk-webview.plugin': { KioskWebView: native },
+    '../../plugins/network-monitor.plugin': { NetworkMonitor: { updatePolicy: async () => {} } },
+    '../../plugins/app-update.plugin': {},
+    '../../plugins/display-mode.plugin': { DisplayMode: {
+      listModes: async () => ({ modes: [
+        { modeId: 1, width: 1920, height: 1080, refreshRate: 30 },
+        { modeId: 2, width: 1920, height: 1080, refreshRate: 60 },
+      ] }),
+      setMode: async options => calls.push(['setMode', options]),
+      setHighestResolution: async () => calls.push(['auto']),
+    } },
+  }, { navigator: { onLine: true } });
+  const page = new KioskPage({ homepage: () => 'https://example.com', zoomLevel: () => 125 }, {}, {}, {}, {});
+  page.url = 'https://example.com';
+  const config = { rotationDegrees: 90, displayResolution: '1920x1080', contentTheme: 'dark', allowNavigation: false, showCursor: false, allowedSsids: [], reloadEverySeconds: null, takeScreenshotEverySeconds: null };
+  await page.applyRuntimeConfig(config);
+  assert.equal(calls.find(([name]) => name === 'setMode')[1].modeId, 2);
+  assert.equal(calls.find(([name]) => name === 'setContentTheme')[1].theme, 'dark');
+  assert.equal(calls.find(([name]) => name === 'setRotation')[1].degrees, 90);
+  await assert.rejects(page.applyRuntimeConfig({ ...config, displayResolution: '3840x2160' }), /does not support/);
+  assert.equal(page.consoleQueue.at(-1).level, 'error');
+  await page.applyRuntimeConfig({ ...config, displayResolution: 'auto' });
+  assert.equal(calls.at(-1)[0], 'auto');
+});

@@ -7,6 +7,7 @@ export interface KioskWebViewPlugin {
   reload(): Promise<void>;
   clearCacheAndReload(): Promise<void>;
   captureScreenshot(): Promise<{ base64: string }>;
+  setContentTheme(options: { theme: 'light' | 'dark' }): Promise<void>;
   setZoom(options: { percent: number }): Promise<void>;
   getZoom(): Promise<{ percent: number }>;
   setNavigationAllowed(options: { allowed: boolean }): Promise<void>;

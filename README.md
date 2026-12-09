@@ -109,7 +109,7 @@ heartbeat, substantially reducing database growth on always-on kiosk devices.
 **Verified on 2026-12-09:** UAT debug APK builds successfully; packaged API URL
 and application ID match UAT. Production and UAT Angular builds and four startup
 regression tests pass. Production release signing and device installation have
-not been verified. The existing settings stylesheet exceeds its warning budget.
+not been verified. The simplified preferences screen now fits the component style budget.
 
 ## Why this instead of the React Native version
 
@@ -169,7 +169,7 @@ src/app/
     kiosk-webview.plugin.ts          # JS wrapper for the native kiosk display WebView
   pages/
     kiosk/                           # thin loading/debug overlay — actual display is the native WebView
-    settings/                       # Wi-Fi / synchronized URL + zoom / device info
+    settings/                       # Wi-Fi (Android) / content theme only
   app.ts / app.html / app.scss       # root: boot/error/kiosk/settings switching
 
 android/
@@ -226,10 +226,7 @@ WebView to Logcat under the tag `Capacitor/Console`.
   the last good config is kept for offline startup, config is fetched again at
   every WebSocket connection/reconnection, and live `update_config` commands
   are applied without restarting the app.
-- **Two-way settings**: changing the assigned URL or zoom sends an authenticated
-  `PUT /api/my/config`. The server validates and saves it in MySQL, so the admin
-  dashboard and every future reconnect see the same value. Older local override
-  keys are cleared once during migration.
+- **Device preferences**: only Wi-Fi (Android) and Light/Dark content appearance are exposed locally. URL, zoom, rotation and output resolution are admin-only. Theme changes use authenticated `PUT /api/my/config`; the API rejects all other device-side config changes.
 - **Live commands**: `open_url`, `reload`, `clear_cache`, `restart_app`,
   `screenshot`, `play_sound`, and `update_config` are handled in
   `kiosk.page.ts`. Unsupported device-owner commands return a failed
@@ -238,19 +235,22 @@ WebView to Logcat under the tag `Capacitor/Console`.
   delay (same approximation as the RN build; Capacitor's `backButton` event,
   like RN's `BackHandler`, fires once per press rather than giving true
   hold-duration timing). Arrow keys (Up/Down) move focus between rows; Enter
-  activates. The focus ring (`.focus-row:focus` in `settings.page.scss`) is
+  activates. The focus ring (`button:focus-visible` in `settings.page.scss`) is
   the only "cursor" a remote user has, so it's intentionally high-contrast.
 
 ## Remote configuration behavior
 
 | Field | Ionic/Android behavior |
 |---|---|
-| `homepage` | Loads in the native kiosk WebView; device edits sync back to MySQL. |
+| `homepage` | Admin-assigned URL loaded in the native kiosk WebView. |
 | `reloadEverySeconds` | Reloads periodically; `null` disables it. |
 | `allowNavigation` | `false` keeps navigation on the assigned URL's origin; `true` allows external origins. |
 | `showCursor` | Injects `cursor: none` or restores the page cursor after every load. |
 | `takeScreenshotEverySeconds` | Captures and uploads the native WebView periodically; `null` disables it. |
-| `zoomLevel` | Applies native view-level zoom; device edits sync back to MySQL. |
+| `zoomLevel` | Admin-controlled native view-level zoom. |
+| `rotationDegrees` | Admin-controlled content rotation: 0, 90, 180 or 270. |
+| `displayResolution` | Admin-controlled `auto` (highest available) or `WIDTHxHEIGHT`. Unsupported modes fail with a device console error. |
+| `contentTheme` | Light/Dark content appearance, available on the device and in admin. Native WebView uses an explicit theme and applies website theme attributes after navigation. |
 | `autoUpdate` | Supports admin-triggered, authenticated APK download with SHA-256 verification. Android shows package-installer confirmation unless the device is system-managed. |
 
 Periodic work is replaced whenever config changes, so old timers do not remain
@@ -273,3 +273,7 @@ reboot/shutdown and to prevent the launcher from being backgrounded, a
 Network Security Config with a pinned certificate instead of the blanket TLS
 bypass if this app ever needs to talk to a server outside your internal
 network.
+
+Before deploying these controls, apply the API migration `sql/upgrade_display_controls.sql` to existing databases and deploy the updated API and admin together. Rebuild the Android app to include native content theming. Older local rotation and resolution preferences are ignored; server configuration is authoritative.
+
+Browser iframe previews can theme participating content through a `kiosk:content-theme` postMessage (the IJN public board supports this). Browsers cannot restyle arbitrary cross-origin frames. Native Android content uses its own light/dark WebView context, Chromium theme preference and algorithmic darkening where available. Choosing a different content theme reloads that native content view.

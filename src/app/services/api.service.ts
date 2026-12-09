@@ -111,7 +111,7 @@ export class ApiService {
 
   async updateMyConfig(
     creds: DeviceCreds,
-    patch: Partial<Pick<DeviceConfig, 'homepage' | 'zoomLevel'>>
+    patch: Partial<Pick<DeviceConfig, 'contentTheme'>>
   ): Promise<DeviceConfigUpdateResponse> {
     const res = await fetch(`${this.base}/api/my/config`, {
       method: 'PUT',

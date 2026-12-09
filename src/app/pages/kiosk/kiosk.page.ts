@@ -8,6 +8,7 @@ import { ApiService } from '../../services/api.service';
 import type { DeviceConsoleEntry } from '../../services/api.service';
 import { KioskSocketService } from '../../services/kiosk-socket.service';
 import { StorageService } from '../../services/storage.service';
+import { DisplayMode } from '../../plugins/display-mode.plugin';
 import { KioskWebView } from '../../plugins/kiosk-webview.plugin';
 import { NetworkMonitor } from '../../plugins/network-monitor.plugin';
 import { AppUpdate } from '../../plugins/app-update.plugin';
@@ -64,6 +65,7 @@ export class KioskPage implements OnInit, OnDestroy {
   private reloadInFlight = false;
   private screenshotInFlight = false;
   private appStartMs = Date.now();
+  private appliedResolution: string | null = null;
   private listenerHandles: PluginListenerHandle[] = [];
   private subscriptions: Subscription[] = [];
   private heartbeatRequestsInFlight = 0;
@@ -95,6 +97,10 @@ export class KioskPage implements OnInit, OnDestroy {
 
   async ngOnInit(): Promise<void> {
     const initialUrl = this.appState.homepage();
+    if (!this.useIframeFallback) {
+      await KioskWebView.setContentTheme({ theme: this.appState.remoteConfig().contentTheme })
+        .catch(error => console.log('[kiosk] content theme unavailable:', error));
+    }
 
     if (this.useIframeFallback) {
       await this.showUrl(initialUrl);
@@ -141,24 +147,8 @@ export class KioskPage implements OnInit, OnDestroy {
       }
     }
 
-    if (!this.useIframeFallback) {
-      // Both are plain Android View transforms (setScaleX/Y, setRotation)
-      // set once here — they're properties of the WebView itself, not the
-      // page content, so they don't get reset by navigation and don't need
-      // re-applying on every page load. Not applicable in iframe fallback
-      // mode: cross-origin iframe content can't have JS injected into it
-      // (irrelevant here anyway, since these are native View transforms,
-      // not JS — but the fallback WebView itself is a different, plain
-      // Capacitor-managed element these don't apply to).
-      try {
-        await KioskWebView.setZoom({ percent: this.appState.zoomLevel() });
-        await KioskWebView.setRotation({ degrees: await this.storage.getRotationDegrees() });
-      } catch (err) {
-        console.log('[kiosk] setZoom/setRotation failed:', err);
-      }
-    }
-
-    await this.applyRuntimeConfig(this.appState.remoteConfig());
+    await this.applyRuntimeConfig(this.appState.remoteConfig())
+      .catch(error => console.log('[kiosk] initial display config failed:', error));
 
     if (!this.useIframeFallback) {
       try {
@@ -248,6 +238,7 @@ export class KioskPage implements OnInit, OnDestroy {
     setTimeout(() => {
       this.loading = false;
     }, 0);
+    this.sendFrameTheme();
     console.log('[kiosk] iframe finished loading:', this.url);
   }
 
@@ -477,13 +468,46 @@ export class KioskPage implements OnInit, OnDestroy {
     if (!this.useIframeFallback) {
       await Promise.all([
         KioskWebView.setZoom({ percent: this.appState.zoomLevel() }),
+        KioskWebView.setRotation({ degrees: config.rotationDegrees }),
+        KioskWebView.setContentTheme({ theme: config.contentTheme }),
         KioskWebView.setNavigationAllowed({ allowed: config.allowNavigation }),
         KioskWebView.setCursorVisible({ visible: config.showCursor }),
         NetworkMonitor.updatePolicy({ allowedSsids: config.allowedSsids }),
-      ]).catch((err) => console.log('[kiosk] applying native config failed:', err));
+      ]);
     }
 
     this.configurePeriodicTasks(config);
+    if (this.useIframeFallback) this.sendFrameTheme();
+    else await this.applyResolution(config.displayResolution);
+  }
+
+  private sendFrameTheme(): void {
+    try {
+      const origin = new URL(this.url).origin;
+      this.kioskFrame?.nativeElement.contentWindow?.postMessage(
+        { type: 'kiosk:content-theme', theme: this.appState.remoteConfig().contentTheme }, origin
+      );
+    } catch { /* The frame is not ready yet; onFrameLoad retries. */ }
+  }
+
+  private async applyResolution(resolution: string): Promise<void> {
+    if (resolution === this.appliedResolution) return;
+    try {
+      if (resolution === 'auto') {
+        await DisplayMode.setHighestResolution();
+      } else {
+        const [width, height] = resolution.split('x').map(Number);
+        const { modes } = await DisplayMode.listModes();
+        const mode = modes.filter(mode => mode.width === width && mode.height === height)
+          .sort((a, b) => b.refreshRate - a.refreshRate)[0];
+        if (!mode) throw new Error('Display does not support ' + resolution);
+        await DisplayMode.setMode({ modeId: mode.modeId });
+      }
+      this.appliedResolution = resolution;
+    } catch (error) {
+      this.queueConsoleEntry({ level: 'error', message: String(error), source: 'DisplayMode', line: 0, timestamp: Date.now() });
+      throw error;
+    }
   }
 
   private configurePeriodicTasks(config: DeviceConfig): void {

@@ -1,1 +1,7 @@
-/* You can add global styles to this file, and also import other style files */
+/* Shared foundation for the kiosk and device console. */
+:root { color-scheme: dark; --ion-font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; --ion-background-color: #07111f; --ion-text-color: #eaf1fb; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #07111f; font-family: var(--ion-font-family); }
+button, input { font: inherit; }
+button { -webkit-tap-highlight-color: transparent; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }

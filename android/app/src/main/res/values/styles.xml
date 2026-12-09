@@ -19,4 +19,11 @@
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
     </style>
+    <!-- Explicit content themes make prefers-color-scheme independent of the console. -->
+    <style name="KioskContentLight" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:isLightTheme">true</item>
+    </style>
+    <style name="KioskContentDark" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:isLightTheme">false</item>
+    </style>
 </resources>

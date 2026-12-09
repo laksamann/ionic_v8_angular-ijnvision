@@ -1,139 +1,33 @@
-<ion-content class="settings-content">
-  <div class="settings-shell">
-    <header class="console-header">
-      <div class="brand-lockup">
-        <span class="brand-mark">V</span>
-        <div>
-          <span class="eyebrow">IJN VISION</span>
-          <h1>Device console</h1>
-          <p>{{ appState.hostname() }} · Full kiosk browser</p>
-        </div>
-      </div>
-      <div class="header-actions">
-        <span class="status-pill"><span class="status-dot"></span> Registered</span>
-        <button #focusRow class="icon-action" [disabled]="syncing" (click)="refreshFromServer()">
-          <ion-icon name="sync-outline"></ion-icon> Sync
-        </button>
-        <button #focusRow class="close-action" (click)="close()">
-          Return to display <ion-icon name="arrow-forward-outline"></ion-icon>
-        </button>
-      </div>
+<ion-content class="device-preferences">
+  <div class="preferences-shell">
+    <header>
+      <span class="brand">V</span>
+      <div><span class="eyebrow">IJN VISION</span><h1>Display preferences</h1><p>{{ appState.hostname() }}</p></div>
+      <button #focusRow class="return-button" (click)="close()">Return to display <ion-icon name="arrow-forward-outline"></ion-icon></button>
     </header>
-
-    @if (savedMessage) {
-      <div class="console-toast" role="status">
-        <ion-icon name="information-circle-outline"></ion-icon> {{ savedMessage }}
-      </div>
-    }
-
-    <main class="console-grid">
-      <section class="console-card browser-card">
-        <div class="card-heading">
-          <span class="heading-icon blue"><ion-icon name="globe-outline"></ion-icon></span>
-          <div><span class="eyebrow">BROWSER</span><h2>Assigned content</h2></div>
-          <span class="mode-badge">Desktop 1920 × 1080</span>
-        </div>
-        <p class="card-copy">Top-level native WebView with desktop viewport, cookies, JavaScript and media playback enabled.</p>
-        <label class="field-label" for="assigned-url">Homepage URL</label>
-        <div class="url-control">
-          <ion-icon name="lock-closed-outline"></ion-icon>
-          <input
-            #focusRow
-            id="assigned-url"
-            class="url-input"
-            type="url"
-            [(ngModel)]="urlInput"
-            (keyup.enter)="saveAssignedUrl()"
-            placeholder="https://example.com"
-            autocapitalize="none"
-            autocorrect="off"
-            spellcheck="false"
-          />
-          <button #focusRow class="primary-action" [disabled]="syncing" (click)="saveAssignedUrl()">
-            <ion-icon name="cloud-upload-outline"></ion-icon> Save & sync
+    <main>
+      <section aria-labelledby="appearance-title">
+        <span class="eyebrow">APPEARANCE</span><h2 id="appearance-title">Content theme</h2>
+        <p>Choose how the content on this display appears.</p>
+        <div class="theme-options" role="group" aria-label="Content theme">
+          <button #focusRow [disabled]="saving" [class.selected]="appState.remoteConfig().contentTheme === 'light'" [attr.aria-pressed]="appState.remoteConfig().contentTheme === 'light'" (click)="setTheme('light')">
+            <span class="theme-preview light"><span></span><span></span><span></span></span>
+            <span><ion-icon name="sunny-outline"></ion-icon> Light</span>
+          </button>
+          <button #focusRow [disabled]="saving" [class.selected]="appState.remoteConfig().contentTheme === 'dark'" [attr.aria-pressed]="appState.remoteConfig().contentTheme === 'dark'" (click)="setTheme('dark')">
+            <span class="theme-preview dark"><span></span><span></span><span></span></span>
+            <span><ion-icon name="moon-outline"></ion-icon> Dark</span>
           </button>
         </div>
+        @if (saving) { <p role="status">Saving theme…</p> }
       </section>
-
-      <section class="console-card network-card">
-        <div class="card-heading">
-          <span class="heading-icon teal"><ion-icon name="wifi-outline"></ion-icon></span>
-          <div><span class="eyebrow">CONNECTIVITY</span><h2>Network</h2></div>
-        </div>
-        <p class="card-copy">Open Android network controls without leaving kiosk mode.</p>
-        <button #focusRow class="menu-action" (click)="openWifiSettings()">
-          <span><ion-icon name="wifi-outline"></ion-icon> Wi-Fi settings</span>
-          <ion-icon name="chevron-forward-outline"></ion-icon>
-        </button>
-        <div class="info-row"><span>Management server</span><strong>{{ appState.serverUrl }}</strong></div>
-      </section>
-
-      <section class="console-card display-card">
-        <div class="card-heading">
-          <span class="heading-icon purple"><ion-icon name="desktop-outline"></ion-icon></span>
-          <div><span class="eyebrow">DISPLAY</span><h2>Screen and scale</h2></div>
-        </div>
-
-        <div class="setting-block">
-          <div class="setting-title"><span>Browser zoom</span><strong>{{ appState.zoomLevel() }}%</strong></div>
-          <div class="segmented-actions">
-            <button #focusRow [disabled]="syncing" (click)="zoomOut()"><ion-icon name="remove-outline"></ion-icon> 10%</button>
-            <button #focusRow [disabled]="syncing" (click)="resetZoom()">Reset 100%</button>
-            <button #focusRow [disabled]="syncing" (click)="zoomIn()"><ion-icon name="add-outline"></ion-icon> 10%</button>
-          </div>
-        </div>
-
-        <div class="setting-block">
-          <div class="setting-title"><span>Rotation</span><strong>{{ rotationDegrees }}°</strong></div>
-          <div class="segmented-actions four">
-            @for (degrees of [0, 90, 180, 270]; track degrees) {
-              <button #focusRow [class.selected]="rotationDegrees === degrees" (click)="setRotation(degrees)">{{ degrees }}°</button>
-            }
-          </div>
-        </div>
-
-        <div class="setting-block last">
-          <div class="setting-title"><span>Output resolution</span><strong>{{ pinnedModeId === null ? 'Auto' : 'Pinned' }}</strong></div>
-          @if (displayModes.length === 0) {
-            <p class="muted-note">Display modes are unavailable in browser preview.</p>
-          } @else {
-            <div class="resolution-grid">
-              @for (mode of displayModes; track mode.modeId) {
-                <button
-                  #focusRow
-                  [class.selected]="pinnedModeId === mode.modeId || (pinnedModeId === null && mode.isCurrent)"
-                  (click)="setResolution(mode.modeId)"
-                >
-                  <strong>{{ mode.width }} × {{ mode.height }}</strong>
-                  <span>{{ mode.refreshRate }} Hz</span>
-                </button>
-              }
-            </div>
-            <button #focusRow class="secondary-action" (click)="useHighestResolution()">Use highest available automatically</button>
-          }
-        </div>
-      </section>
-
-      <section class="console-card device-card">
-        <div class="card-heading">
-          <span class="heading-icon amber"><ion-icon name="hardware-chip-outline"></ion-icon></span>
-          <div><span class="eyebrow">SYSTEM</span><h2>Device information</h2></div>
-        </div>
-        <dl class="device-facts">
-          <div><dt>Hostname</dt><dd>{{ appState.hostname() }}</dd></div>
-          <div><dt>Device ID</dt><dd>{{ appState.creds()?.deviceId }}</dd></div>
-          <div><dt>Stable ID</dt><dd>{{ stableId ?? 'Unavailable' }}</dd></div>
-          <div><dt>Platform</dt><dd>{{ deviceInfo.platform }}</dd></div>
-          <div><dt>Physical screen</dt><dd>{{ deviceInfo.screenWidth }} × {{ deviceInfo.screenHeight }}</dd></div>
-          <div><dt>Browser viewport</dt><dd>1920 × 1080</dd></div>
-          <div><dt>Wi-Fi keep-awake</dt><dd>Active while app runs</dd></div>
-        </dl>
-      </section>
+      @if (wifiAvailable) {
+        <section aria-labelledby="wifi-title"><span class="eyebrow">CONNECTION</span><h2 id="wifi-title">Wi-Fi</h2><p>Connect this device to your wireless network.</p>
+          <button #focusRow class="wifi-button" (click)="openWifiSettings()"><ion-icon name="wifi-outline"></ion-icon> Wi-Fi settings <ion-icon name="arrow-forward-outline"></ion-icon></button>
+        </section>
+      }
+      @if (message) { <div class="feedback" role="status">{{ message }}</div> }
     </main>
-
-    <footer class="console-footer">
-      <span><ion-icon name="game-controller-outline"></ion-icon> Use ↑ ↓ and OK on the TV remote</span>
-      <button #focusRow class="close-action" (click)="close()">Done</button>
-    </footer>
+    <footer>Content and device controls are managed from the admin dashboard.</footer>
   </div>
 </ion-content>
