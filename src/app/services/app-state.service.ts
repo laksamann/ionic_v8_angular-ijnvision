@@ -5,6 +5,7 @@ import { DeviceName } from '../plugins/device-name.plugin';
 import { DisplayMode } from '../plugins/display-mode.plugin';
 import type { DeviceCreds, DeviceConfig } from '../models/types';
 import { environment } from '../../environments/environment';
+import { resolveAppVersion } from './app-version';
 
 // Point this at your Fastify server. In production, consider prompting for
 // this on very first boot instead of hardcoding it (e.g. a QR-code pairing
@@ -45,12 +46,22 @@ export class AppStateService {
   async initialize(): Promise<void> {
     try {
       console.log('[kiosk] starting, server =', this.serverUrl);
+      await resolveAppVersion();
       await this.applyDisplayMode();
+
+      const previousServer = await this.storage.getServerUrl();
+      if (previousServer && previousServer.replace(/\/+$/, '') !== this.serverUrl) {
+        // Finish cleanup before recording the new server so interrupted startups retry it.
+        await this.storage.clearCreds();
+        await this.storage.clearLastRemoteConfig();
+        await this.storage.setPendingDisconnectReason(null);
+      }
+      await this.storage.setServerUrl(this.serverUrl);
 
       this.step.set('checking stored credentials');
       let existing = await this.storage.getCreds();
       let host = await this.storage.getHostname();
-      console.log('[kiosk] stored creds:', existing, 'hostname:', host);
+      console.log('[kiosk] stored registration:', Boolean(existing), 'hostname:', host);
 
       let config = (await this.storage.getLastRemoteConfig()) ?? DEFAULT_CONFIG;
 
@@ -61,7 +72,7 @@ export class AppStateService {
         console.log('[kiosk] no stored creds — registering as', host, 'stableId:', stableId);
         const registration = await this.api.register(
           host,
-          environment.appVersion,
+          await resolveAppVersion(),
           environment.enrollmentCode,
           stableId ?? undefined
         );

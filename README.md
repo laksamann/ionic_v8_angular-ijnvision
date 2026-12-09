@@ -4,12 +4,55 @@ Ionic/Angular rewrite of the kiosk client, replacing the React Native build.
 Same feature set: fullscreen display of an assigned URL, live commands over
 WebSocket, a settings screen with D-pad/keyboard navigation.
 
-## Clean Android build
+## UAT and production Android builds
 
-Use `npm run cap:build:android`. It removes generated Gradle output first,
-preventing `compressDebugAssets` errors such as "ZIP already contains entry
-assets/public/main-*.js" after Capacitor assets change. Do not extract this
-project over an older copy; extract it into a clean folder.
+Build environments use separate API endpoints and Android application IDs:
+
+| Environment | API URL | Application ID |
+| --- | --- | --- |
+| UAT | https://uat-vision-api.ijn.com.my | lm.ijn.kiosktvapp.uat |
+| Production | https://vision-api.ijn.com.my | lm.ijn.kiosktvapp |
+
+Run from the project root:
+
+~~~powershell
+npm run apk:uat
+~~~
+
+This builds optimized UAT web assets, syncs Capacitor, cleans stale Gradle
+outputs and builds the UAT debug APK:
+android/app/build/outputs/apk/uat/debug/app-uat-debug.apk.
+
+For a signed production APK:
+
+~~~powershell
+npm run android:prepare:prod
+npx cap open android
+~~~
+
+In Android Studio select prodRelease, then Build → Generate Signed App Bundle
+or APK → APK. Use the existing production signing key to support updates.
+Increment versionCode in android/app/build.gradle for each distributed update.
+UAT and production may be installed together. Their local app data is separate.
+
+npm run apk:prod builds the prod release APK in
+android/app/build/outputs/apk/prod/release/, but it remains unsigned until release
+signing is configured. Never distribute an unsigned APK.
+For signed UAT builds use npm run android:prepare:uat and select uatRelease.
+Always prepare the matching environment before signing: the Android flavors
+share the Capacitor web assets directory. Do not run both builds concurrently
+or assemble all flavors from one prepared web bundle.
+
+npm run cap:build:android aliases npm run apk:prod.
+Use npm run build:uat or npm run build:prod for web-only builds. The default
+environment.ts is production; Angular's uat configuration replaces it with
+environment.uat.ts. Set enrollmentCode independently in each file if enabled
+on the corresponding API. Never put ADMIN_API_KEY or JWT_SECRET into the app.
+
+On API URL changes, saved credentials and cached server content are cleared
+before re-registration. Upgrades with the same URL keep existing registration.
+Older installs without a saved server URL adopt the current URL on first run;
+when moving one of these legacy installs between servers, clear app data first.
 
 ## Network monitoring
 
@@ -63,9 +106,10 @@ heartbeat, substantially reducing database growth on always-on kiosk devices.
 - All native Java (`MainActivity.java`, `WifiSettingsPlugin.java`) checked against the actual installed Capacitor source in `node_modules`, not guessed
 - Manifest XML is well-formed
 
-**Not verified** (no Android SDK or Gradle-distribution network access in this
-sandbox): the actual `./gradlew assembleDebug` compile step. Everything
-upstream of it checks out; run that build on your machine to confirm.
+**Verified on 2026-12-09:** UAT debug APK builds successfully; packaged API URL
+and application ID match UAT. Production and UAT Angular builds and four startup
+regression tests pass. Production release signing and device installation have
+not been verified. The existing settings stylesheet exceeds its warning budget.
 
 ## Why this instead of the React Native version
 
@@ -139,7 +183,8 @@ android/
 
 ## Before you build: set server and enrollment values
 
-Edit `src/environments/environment.ts`:
+Edit `src/environments/environment.ts` for production or
+`src/environments/environment.uat.ts` for UAT:
 ```ts
 export const environment = {
   kioskServerUrl: 'https://testmobile.ijn.com.my',
@@ -155,20 +200,14 @@ APK should not be treated as a permanent secret.
 
 ## Build and run
 
-```bash
-npm install
-npm run build                 # ng build, outputs to dist/app/browser
-npx cap sync android          # copies web build + plugins into the native project
-cd android
-./gradlew assembleDebug
-adb -s <tv-ip>:5555 install -r app/build/outputs/apk/debug/app-debug.apk
-adb -s <tv-ip>:5555 shell am start -n lm.ijn.kiosktvapp/.MainActivity
-```
+~~~powershell
+npm run apk:uat
+adb -s <tv-ip>:5555 install -r android/app/build/outputs/apk/uat/debug/app-uat-debug.apk
+adb -s <tv-ip>:5555 shell am start -n lm.ijn.kiosktvapp.uat/lm.ijn.kiosktvapp.MainActivity
+~~~
 
-**Important**: unlike a plain web app, `npx cap sync android` must be re-run
-after every `ng build` before the APK will reflect your changes — Capacitor
-copies the built web assets into the native project as a static snapshot,
-it doesn't reference `dist/` live.
+For production, use the signed prodRelease APK and application ID
+lm.ijn.kiosktvapp. Re-run the matching prepare/build command after web changes.
 
 ## How it behaves
 

@@ -1,6 +1,6 @@
 {
   "name": "kiosk-ionic-app",
-  "version": "1.3.3",
+  "version": "1.3.6",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
@@ -8,8 +8,15 @@
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "cap:clean:android": "node -e \"for(const p of ['android/app/build','android/build','android/capacitor-cordova-android-plugins/build'])require('fs').rmSync(p,{recursive:true,force:true})\"",
-    "cap:build:android": "npm run cap:clean:android && ionic cap build android --project=app --no-open",
-    "cap:sync:android": "ionic cap sync android --project=app"
+    "cap:build:android": "npm run apk:prod",
+    "cap:sync:android": "ionic cap sync android --project=app",
+    "build:uat": "ng build --configuration uat",
+    "build:prod": "ng build --configuration production",
+    "apk:uat": "node scripts/build-android.mjs uat debug",
+    "apk:prod": "node scripts/build-android.mjs prod release",
+    "android:prepare:uat": "node scripts/build-android.mjs uat prepare",
+    "android:prepare:prod": "node scripts/build-android.mjs prod prepare",
+    "test:regression": "node --test tests/startup.test.cjs"
   },
   "prettier": {
     "printWidth": 100,

@@ -26,7 +26,19 @@ export class StorageService {
 
   async getCreds(): Promise<DeviceCreds | null> {
     const { value } = await Preferences.get({ key: KEYS.creds });
-    return value ? JSON.parse(value) : null;
+    if (!value) return null;
+    try {
+      const creds: unknown = JSON.parse(value);
+      if (creds && typeof creds === 'object' &&
+          'deviceId' in creds && typeof creds.deviceId === 'string' && creds.deviceId.trim() &&
+          'token' in creds && typeof creds.token === 'string' && creds.token.trim()) {
+        return { deviceId: creds.deviceId, token: creds.token };
+      }
+    } catch {
+      // A damaged preference must not prevent registration on the next launch.
+    }
+    await this.clearCreds();
+    return null;
   }
   async setCreds(creds: DeviceCreds): Promise<void> {
     await Preferences.set({ key: KEYS.creds, value: JSON.stringify(creds) });
@@ -48,6 +60,10 @@ export class StorageService {
 
   async setLastRemoteConfig(config: DeviceConfig): Promise<void> {
     await Preferences.set({ key: KEYS.lastRemoteConfig, value: JSON.stringify(config) });
+  }
+
+  async clearLastRemoteConfig(): Promise<void> {
+    await Preferences.remove({ key: KEYS.lastRemoteConfig });
   }
 
   async getPendingDisconnectReason(): Promise<'network_lost' | 'app_backgrounded' | null> {

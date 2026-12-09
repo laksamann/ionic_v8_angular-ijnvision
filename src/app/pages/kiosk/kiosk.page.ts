@@ -15,7 +15,7 @@ import type { NetworkStatus } from '../../plugins/network-monitor.plugin';
 import type { PluginListenerHandle } from '@capacitor/core';
 import type { Subscription } from 'rxjs';
 import type { Command, DeviceConfig, HeartbeatPayload } from '../../models/types';
-import { environment } from '../../../environments/environment';
+import { appVersion } from '../../services/app-version';
 
 const HEARTBEAT_INTERVAL_MS = 15_000;
 const CONSOLE_FLUSH_INTERVAL_MS = 3_000;
@@ -205,7 +205,7 @@ export class KioskPage implements OnInit, OnDestroy {
 
     this.queueConsoleEntry({
       level: 'info',
-      message: `Kiosk app v${environment.appVersion} diagnostic session started`,
+      message: `Kiosk app v${appVersion()} diagnostic session started`,
       source: 'IonicApp',
       line: 0,
       timestamp: Date.now(),
@@ -324,7 +324,7 @@ export class KioskPage implements OnInit, OnDestroy {
         diskTotalGb: 0,
         currentUrl: this.url,
         uptimeSeconds: Math.round((Date.now() - this.appStartMs) / 1000),
-        appVersion: environment.appVersion,
+        appVersion: appVersion(),
         networkType: this.networkStatus.networkType,
         ssid: this.networkStatus.ssid,
         wifiPolicyStatus: this.networkStatus.wifiPolicyStatus,

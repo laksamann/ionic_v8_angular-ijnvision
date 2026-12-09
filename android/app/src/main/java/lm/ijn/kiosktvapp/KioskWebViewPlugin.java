@@ -22,6 +22,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.PixelCopy;
 import java.io.ByteArrayOutputStream;
 import android.util.Base64;
 
@@ -81,11 +85,6 @@ public class KioskWebViewPlugin extends Plugin {
   // overflowed instead of being contained.
   private static final int VIRTUAL_WIDTH_DP = 1920;
   private static final int VIRTUAL_HEIGHT_DP = 1080;
-  // Rendering above Full HD is expensive on lower-powered TV boxes and is
-  // then scaled back down anyway. Keep the web page's CSS viewport at 1920
-  // while capping the hardware surface to Full HD.
-  private static final int MAX_RENDER_WIDTH_PX = 1920;
-  private static final int MAX_RENDER_HEIGHT_PX = 1080;
 
   private float realWidthPx;
   private float realHeightPx;
@@ -114,15 +113,19 @@ public class KioskWebViewPlugin extends Plugin {
               KioskWebViewPlugin.this.moveCarousel(1);
               return true;
             }
+            // A kiosk page is not meant to be vertically scrolled. Letting
+            // WebView handle Up/Down moves the document even when there is no
+            // focusable control, exposing the empty area below short pages.
+            if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP ||
+                event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
+              KioskWebViewPlugin.this.resetDocumentScroll();
+              return true;
+            }
           }
           return super.dispatchKeyEvent(event);
         }
       };
       kioskWebView.setBackgroundColor(android.graphics.Color.BLACK);
-      kioskWebView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-      if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-        kioskWebView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true);
-      }
       kioskWebView.getSettings().setJavaScriptEnabled(true);
       kioskWebView.getSettings().setDomStorageEnabled(true);
       kioskWebView.getSettings().setDatabaseEnabled(true);
@@ -371,13 +374,11 @@ public class KioskWebViewPlugin extends Plugin {
     if (kioskWebView == null) return;
 
     boolean swapped = (targetRotationDegrees == 90 || targetRotationDegrees == 270);
-    float desiredWidthPx = (swapped ? VIRTUAL_HEIGHT_DP : VIRTUAL_WIDTH_DP) * density;
-    float desiredHeightPx = (swapped ? VIRTUAL_WIDTH_DP : VIRTUAL_HEIGHT_DP) * density;
-    float maxWidthPx = swapped ? MAX_RENDER_HEIGHT_PX : MAX_RENDER_WIDTH_PX;
-    float maxHeightPx = swapped ? MAX_RENDER_WIDTH_PX : MAX_RENDER_HEIGHT_PX;
-    float renderScale = Math.min(1f, Math.min(maxWidthPx / desiredWidthPx, maxHeightPx / desiredHeightPx));
-    int layoutWidthPx = Math.max(1, Math.round(desiredWidthPx * renderScale));
-    int layoutHeightPx = Math.max(1, Math.round(desiredHeightPx * renderScale));
+    // Restore the original density-matched virtual canvas. Capping this at
+    // 1920 physical pixels caused some Android TV density combinations to
+    // crop the right and bottom of a 1920-CSS-pixel dashboard.
+    int layoutWidthPx = (int) ((swapped ? VIRTUAL_HEIGHT_DP : VIRTUAL_WIDTH_DP) * density);
+    int layoutHeightPx = (int) ((swapped ? VIRTUAL_WIDTH_DP : VIRTUAL_HEIGHT_DP) * density);
 
     fitScale = Math.min(
       realWidthPx / layoutWidthPx,
@@ -489,9 +490,47 @@ public class KioskWebViewPlugin extends Plugin {
     kioskWebView.evaluateJavascript(
       "(function(){var id='ijn-kiosk-full-bleed',s=document.getElementById(id);" +
         "if(!s){s=document.createElement('style');s.id=id;s.textContent=" +
-        "'html,body{margin:0!important;padding:0!important;min-width:100%!important;min-height:100%!important;overflow-x:hidden!important;}';" +
-        "(document.head||document.documentElement).appendChild(s);}})()",
+        "'html,body{margin:0!important;padding:0!important;width:100%!important;height:100%!important;min-width:100%!important;min-height:100%!important;overflow:hidden!important;overscroll-behavior:none!important;}' +" +
+        "'#ads.carousel-fade .carousel-item{transition:none!important;transition-duration:0s!important;}';" +
+        "(document.head||document.documentElement).appendChild(s);}" +
+        "window.scrollTo(0,0);document.documentElement.scrollTop=0;if(document.body){document.body.scrollTop=0;}})()",
       null
+    );
+  }
+
+  /** Returns a kiosk document to its fixed origin. Android WebView normally
+   * treats D-pad Up/Down as page scrolling when no element accepts focus. */
+  private void resetDocumentScroll() {
+    if (kioskWebView == null) return;
+    kioskWebView.evaluateJavascript(
+      "(function(){window.scrollTo(0,0);document.documentElement.scrollTop=0;if(document.body){document.body.scrollTop=0;}})()",
+      null
+    );
+  }
+
+  /** The MIS display rewrites its clock text every second. On some Android TV
+   * WebView/GPU combinations that tiny DOM mutation invalidates the entire
+   * density-scaled kiosk surface and produces a visible full-screen flash.
+   * Replace only the visible clock node: the site's existing interval keeps
+   * updating its now-detached node, while this lightweight copy updates once
+   * per minute. Other sites are unaffected because the selectors are specific. */
+  private void stabilizeDashboardClock() {
+    if (kioskWebView == null) return;
+    kioskWebView.evaluateJavascript(
+      "(function(){" +
+        "var oldClock=document.getElementById('misClock');" +
+        "if(!oldClock||oldClock.getAttribute('data-ijn-stable-clock')==='1'||!oldClock.parentNode){return;}" +
+        "var clock=oldClock.cloneNode(true);clock.setAttribute('data-ijn-stable-clock','1');" +
+        "oldClock.parentNode.replaceChild(clock,oldClock);" +
+        "var timeEl=clock.querySelector('.mis-clock-time'),dateEl=clock.querySelector('.mis-clock-date');" +
+        "function tick(){var now=new Date();" +
+          "if(timeEl){timeEl.textContent=now.toLocaleTimeString('en-MY',{hour:'2-digit',minute:'2-digit'});}" +
+          "if(dateEl){dateEl.textContent=now.toLocaleDateString('en-MY',{weekday:'long',day:'numeric',month:'long',year:'numeric'});}" +
+        "}" +
+        "tick();var delay=60050-(Date.now()%60000);" +
+        "setTimeout(function(){tick();setInterval(tick,60000);},delay);" +
+      "})()",
+      result -> publishConsoleMessage("debug", "Dashboard clock stabilized", "KioskWebView", 0)
     );
   }
 
@@ -513,17 +552,9 @@ public class KioskWebViewPlugin extends Plugin {
     return targetOrigin != null && !lockedOrigin.equals(targetOrigin);
   }
 
-  /** Captures the kiosk WebView's currently rendered content as a JPEG,
-   * returned as base64 (kept in memory, never written to disk here — the
-   * JS side uploads it directly to kiosk-server via multipart/form-data).
-   *
-   * Uses view.draw(canvas) rather than the newer PixelCopy API — simpler,
-   * and WebView (unlike GLSurfaceView/hardware-accelerated video views)
-   * composites normally into the view hierarchy, so draw()-based capture
-   * works correctly here. If screenshots ever come out blank on a specific
-   * device/OS version, PixelCopy is the documented fallback for
-   * hardware-accelerated capture.
-   */
+  /** Captures the visible kiosk screen as JPEG. On Android 8+ PixelCopy reads
+   * the already-composited window asynchronously, avoiding view.draw()'s
+   * expensive repaint of the density-scaled 1920x1080 virtual WebView. */
   @PluginMethod
   public void captureScreenshot(PluginCall call) {
     getActivity().runOnUiThread(() -> {
@@ -532,37 +563,71 @@ public class KioskWebViewPlugin extends Plugin {
         return;
       }
 
-      try {
-        Bitmap bitmap = Bitmap.createBitmap(
-          kioskWebView.getWidth(),
-          kioskWebView.getHeight(),
-          Bitmap.Config.ARGB_8888
-        );
-        Canvas canvas = new Canvas(bitmap);
-        kioskWebView.draw(canvas);
-
-        // Drawing must happen on the UI thread, but JPEG compression and
-        // base64 conversion do not. Moving those expensive operations away
-        // prevents screenshot polling from freezing or flickering the page.
-        new Thread(() -> {
-          try {
-            ByteArrayOutputStream stream = new ByteArrayOutputStream();
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 80, stream);
-            String base64 = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP);
-            bitmap.recycle();
-
-            JSObject result = new JSObject();
-            result.put("base64", base64);
-            call.resolve(result);
-          } catch (Exception e) {
-            bitmap.recycle();
-            call.reject("screenshot encoding failed: " + e.getMessage());
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        try {
+          View decor = getActivity().getWindow().getDecorView();
+          int width = decor.getWidth();
+          int height = decor.getHeight();
+          if (width <= 0 || height <= 0) {
+            call.reject("activity window not ready — nothing visible to capture yet");
+            return;
           }
-        }, "kiosk-screenshot-encoder").start();
-      } catch (Exception e) {
-        call.reject("screenshot capture failed: " + e.getMessage());
+          Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+          PixelCopy.request(
+            getActivity().getWindow(),
+            bitmap,
+            result -> {
+              if (result == PixelCopy.SUCCESS) {
+                encodeScreenshot(call, bitmap);
+              } else {
+                bitmap.recycle();
+                captureScreenshotWithViewDraw(call);
+              }
+            },
+            new Handler(Looper.getMainLooper())
+          );
+          return;
+        } catch (Exception ignored) {
+          // Fall through to the compatible view.draw() capture below.
+        }
       }
+      captureScreenshotWithViewDraw(call);
     });
+  }
+
+  /** Compatibility fallback for Android versions/devices where PixelCopy is
+   * unavailable. Drawing remains on the UI thread; encoding does not. */
+  private void captureScreenshotWithViewDraw(PluginCall call) {
+    try {
+      Bitmap bitmap = Bitmap.createBitmap(
+        kioskWebView.getWidth(),
+        kioskWebView.getHeight(),
+        Bitmap.Config.ARGB_8888
+      );
+      Canvas canvas = new Canvas(bitmap);
+      kioskWebView.draw(canvas);
+      encodeScreenshot(call, bitmap);
+    } catch (Exception e) {
+      call.reject("screenshot capture failed: " + e.getMessage());
+    }
+  }
+
+  private void encodeScreenshot(PluginCall call, Bitmap bitmap) {
+    new Thread(() -> {
+      try {
+        ByteArrayOutputStream stream = new ByteArrayOutputStream();
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 80, stream);
+        String base64 = Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP);
+        bitmap.recycle();
+
+        JSObject result = new JSObject();
+        result.put("base64", base64);
+        getActivity().runOnUiThread(() -> call.resolve(result));
+      } catch (Exception e) {
+        bitmap.recycle();
+        getActivity().runOnUiThread(() -> call.reject("screenshot encoding failed: " + e.getMessage()));
+      }
+    }, "kiosk-screenshot-encoder").start();
   }
 
   private class TrustAllClient extends WebViewClient {
@@ -591,6 +656,7 @@ public class KioskWebViewPlugin extends Plugin {
       // pages still occupy a real browser-sized viewport.
       applyCursorStyle();
       applyFullBleedPageStyle();
+      stabilizeDashboardClock();
       JSObject data = new JSObject();
       data.put("url", url);
       notifyListeners("pageLoadFinished", data);

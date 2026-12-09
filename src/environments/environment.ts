@@ -7,5 +7,5 @@
 export const environment = {
   kioskServerUrl: 'https://vision-api.ijn.com.my',
   enrollmentCode: '',
-  appVersion: '1.3.3',
+  appVersion: '1.3.6',
 } as const;
