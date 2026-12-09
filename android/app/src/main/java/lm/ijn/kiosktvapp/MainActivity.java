@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.view.WindowManager;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebView;
+import androidx.core.splashscreen.SplashScreen;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -26,6 +27,7 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(com.kiosktvapp.DisplayModePlugin.class);
     registerPlugin(com.kiosktvapp.NetworkMonitorPlugin.class);
     registerPlugin(com.kiosktvapp.AppUpdatePlugin.class);
+    SplashScreen.installSplashScreen(this);
     super.onCreate(savedInstanceState);
 
     // Behave like a dedicated kiosk browser: draw edge-to-edge, hide both

@@ -13,7 +13,20 @@ export interface RegistrationResponse extends DeviceCreds {
   config: DeviceConfig;
 }
 
+export interface DeviceNetworkInterface {
+  name: string;
+  displayName: string;
+  type: 'wifi' | 'ethernet' | 'cellular' | 'vpn' | 'other';
+  active: boolean;
+  up: boolean;
+  virtual: boolean;
+  macAddress: string | null;
+  ipv4Addresses: string[];
+  ipv6Addresses: string[];
+}
+
 export interface HeartbeatPayload {
+  networkInterfaces?: DeviceNetworkInterface[];
   sessionId: string;
   sessionStartedAt: string;
   cpu: number;

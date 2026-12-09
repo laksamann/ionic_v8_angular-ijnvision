@@ -1,0 +1,7 @@
+{
+  "tool": "built-in image_gen",
+  "source": "resources/icon.png",
+  "output": "resources/logo-transparent.png",
+  "dimensions": [1254, 1254],
+  "prompt": "BACKGROUND REMOVAL ONLY: remove ONLY the white exterior outside the navy rounded-square app logo. The navy rounded-square tile IS PART OF THE LOGO and must stay completely opaque and unchanged, along with every white and blue letter, eye detail and chart. Do not remove the navy inside the tile. Do not redraw, restyle, relight or alter the logo. Clean smooth rounded square outer edges on a genuinely transparent exterior. Preserve original square aspect and image resolution. No glow or shadows outside the rounded square. This is an app logo badge cutout, not an extraction of the lettering."
+}

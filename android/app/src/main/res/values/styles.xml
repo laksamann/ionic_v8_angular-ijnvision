@@ -17,7 +17,10 @@
 
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/splash</item>
+        <item name="windowSplashScreenBackground">@color/ijn_splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ijn_splash_icon</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+        <item name="android:windowBackground">@drawable/ijn_launch_background</item>
     </style>
     <!-- Explicit content themes make prefers-color-scheme independent of the console. -->
     <style name="KioskContentLight" parent="Theme.AppCompat.Light.NoActionBar">

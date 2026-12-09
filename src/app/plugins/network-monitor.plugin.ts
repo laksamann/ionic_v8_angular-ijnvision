@@ -1,7 +1,9 @@
+import type { DeviceNetworkInterface } from '../models/types';
 import { registerPlugin } from '@capacitor/core';
 import type { PluginListenerHandle } from '@capacitor/core';
 
 export interface NetworkStatus {
+  interfaces?: DeviceNetworkInterface[];
   connected: boolean;
   networkState: 'connected' | 'disconnected' | 'unknown';
   networkType: 'wifi' | 'ethernet' | 'unknown';

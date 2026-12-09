@@ -208,7 +208,8 @@ public class NetworkMonitorPlugin extends Plugin {
 
     try {
       if (connectivityManager != null) {
-        for (Network network : connectivityManager.getAllNetworks()) {
+        Network network = connectivityManager.getActiveNetwork();
+        if (network != null) {
           LinkProperties properties = connectivityManager.getLinkProperties(network);
           if (properties != null && properties.getInterfaceName() != null) {
             activeNames.add(properties.getInterfaceName());
@@ -232,7 +233,12 @@ public class NetworkMonitorPlugin extends Plugin {
           else if (address instanceof Inet6Address) ipv6.put(address.getHostAddress());
         }
 
-        byte[] hardware = networkInterface.getHardwareAddress();
+        byte[] hardware = null;
+        try {
+          hardware = networkInterface.getHardwareAddress();
+        } catch (SecurityException ignored) {
+          // A restricted MAC must not discard the IP addresses already read.
+        }
         String macAddress = formatMacAddress(hardware);
         // Omit empty software placeholders, but retain down physical
         // interfaces when Android exposes a MAC so wired + Wi-Fi are visible.

@@ -317,6 +317,7 @@ export class KioskPage implements OnInit, OnDestroy {
         uptimeSeconds: Math.round((Date.now() - this.appStartMs) / 1000),
         appVersion: appVersion(),
         networkType: this.networkStatus.networkType,
+        networkInterfaces: this.networkStatus.interfaces ?? [],
         ssid: this.networkStatus.ssid,
         wifiPolicyStatus: this.networkStatus.wifiPolicyStatus,
         networkState: override.networkState ?? this.networkStatus.networkState,

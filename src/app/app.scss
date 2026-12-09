@@ -94,3 +94,26 @@
   from { transform: translateX(-65%); }
   to { transform: translateX(135%); }
 }
+
+/* Fit branding to the shorter edge; never crop or stretch on TVs or phones. */
+.boot-screen {
+  min-height: 100dvh;
+  height: auto;
+  padding: clamp(16px, 4vmin, 40px);
+  overflow: auto;
+}
+.boot-logo {
+  display: block;
+  width: min(38vmin, 360px);
+  height: auto;
+  max-width: 80vw;
+  max-height: 42dvh;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+@media (max-height: 420px) {
+  .boot-screen { gap: 6px; }
+  .boot-screen h1 { font-size: 20px; }
+  .boot-screen .boot-eyebrow { margin-top: 0; }
+  .boot-screen .boot-progress { margin-top: 6px; }
+}

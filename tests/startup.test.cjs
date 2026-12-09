@@ -114,3 +114,25 @@ test('remote display settings choose a supported mode and report unsupported res
   await page.applyRuntimeConfig({ ...config, displayResolution: 'auto' });
   assert.equal(calls.at(-1)[0], 'auto');
 });
+
+test('heartbeat includes native local interfaces separately from API source IP', async () => {
+  let sent;
+  const { KioskPage } = load('src/app/pages/kiosk/kiosk.page.ts', {
+    '@angular/core': { Component: () => value => value, ViewChild: () => () => {} },
+    '@angular/platform-browser': {}, '@capacitor/core': { Capacitor: { getPlatform: () => 'android' } },
+    '@capacitor/app': {}, '@ionic/angular': {}, '../../services/app-state.service': {},
+    '../../services/api.service': {}, '../../services/kiosk-socket.service': {}, '../../services/storage.service': {},
+    '../../services/app-version': { appVersion: () => '1.3.6' },
+    '../../plugins/kiosk-webview.plugin': {}, '../../plugins/network-monitor.plugin': {},
+    '../../plugins/app-update.plugin': {}, '../../plugins/display-mode.plugin': {},
+  }, { navigator: { onLine: true } });
+  const page = new KioskPage({creds: () => ({deviceId:'tv',token:'token'})}, {
+    heartbeat: async (_creds,payload) => {sent=payload;return {heartbeatAck:{sequence:payload.sequence},pendingCommands:[]};},
+  }, {}, {getPendingDisconnectReason:async()=>null}, {});
+  const local = {name:'wlan0',type:'wifi',active:true,up:true,virtual:false,ipv4Addresses:['172.16.99.25'],ipv6Addresses:[]};
+  page.networkStatus = {...page.networkStatus, networkType:'wifi', interfaces:[local]};
+  await page.tickHeartbeat();
+  assert.equal(sent.networkInterfaces[0].ipv4Addresses[0], '172.16.99.25');
+  assert.equal(sent.networkInterfaces[0].active,true);
+  assert.equal('ipAddress' in sent,false);
+});
