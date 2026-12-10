@@ -26,6 +26,11 @@
           <button #focusRow class="wifi-button" (click)="openWifiSettings()"><ion-icon name="wifi-outline"></ion-icon> Wi-Fi settings <ion-icon name="arrow-forward-outline"></ion-icon></button>
         </section>
       }
+      @if (wifiAvailable) {
+        <section aria-labelledby="recovery-title"><span class="eyebrow">KIOSK SECURITY</span><h2 id="recovery-title">Emergency unlock</h2>
+          <button #focusRow class="wifi-button" [disabled]="saving" (click)="emergencyUnlock()">Unlock kiosk</button>
+        </section>
+      }
       @if (message) { <div class="feedback" role="status">{{ message }}</div> }
     </main>
     <footer>Content and device controls are managed from the admin dashboard.</footer>

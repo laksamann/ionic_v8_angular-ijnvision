@@ -27,6 +27,7 @@ export interface DeviceNetworkInterface {
 
 export interface HeartbeatPayload {
   networkInterfaces?: DeviceNetworkInterface[];
+  lockdownStatus?: {deviceOwner:boolean;locked:boolean;requested:boolean;recoveryOverride:boolean;message:string};
   sessionId: string;
   sessionStartedAt: string;
   cpu: number;
@@ -81,6 +82,7 @@ export interface DeviceConfig {
   rotationDegrees: number;
   displayResolution: string;
   contentTheme: 'light' | 'dark';
+  kioskLockdown: boolean;
   allowedSsids: string[];
 }
 

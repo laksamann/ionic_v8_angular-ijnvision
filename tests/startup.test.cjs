@@ -8,11 +8,13 @@ function load(file, dependencies, globals = {}) {
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, experimentalDecorators: true },
   }).outputText;
+  dependencies['@capacitor/core'] ??= {Capacitor:{getPlatform:()=> 'web'}};
+  dependencies['../plugins/kiosk-webview.plugin'] ??= {};
   const exports = {};
   vm.runInNewContext(code, { exports, require: name => {
     if (!(name in dependencies)) throw new Error(`Unexpected dependency: ${name}`);
     return dependencies[name];
-  }, console: { log() {} }, URL, ...globals });
+  }, console: { log() {}, warn() {} }, URL, ...globals });
   return exports;
 }
 const angular = { Injectable: () => value => value, signal: initial => {
@@ -90,6 +92,7 @@ test('remote display settings choose a supported mode and report unsupported res
     '../../services/app-state.service': {}, '../../services/api.service': {},
     '../../services/kiosk-socket.service': {}, '../../services/storage.service': {},
     '../../services/app-version': {},
+    '../../plugins/kiosk-lockdown.plugin': { KioskLockdown: {setEnabled: async options => {calls.push(['lockdown',options]);return {locked:options.enabled};}}},
     '../../plugins/kiosk-webview.plugin': { KioskWebView: native },
     '../../plugins/network-monitor.plugin': { NetworkMonitor: { updatePolicy: async () => {} } },
     '../../plugins/app-update.plugin': {},
@@ -113,6 +116,11 @@ test('remote display settings choose a supported mode and report unsupported res
   assert.equal(page.consoleQueue.at(-1).level, 'error');
   await page.applyRuntimeConfig({ ...config, displayResolution: 'auto' });
   assert.equal(calls.at(-1)[0], 'auto');
+  assert.equal(calls.find(([name])=>name==='lockdown')[1].enabled,false);
+  await page.applyRuntimeConfig({...config,displayResolution:'auto',kioskLockdown:true});
+  assert.equal(calls.filter(([name])=>name==='lockdown').at(-1)[1].enabled,true);
+  await page.applyRuntimeConfig({...config,displayResolution:'auto',kioskLockdown:false});
+  assert.equal(calls.filter(([name])=>name==='lockdown').at(-1)[1].enabled,false);
 });
 
 test('heartbeat includes native local interfaces separately from API source IP', async () => {
@@ -123,6 +131,7 @@ test('heartbeat includes native local interfaces separately from API source IP',
     '@capacitor/app': {}, '@ionic/angular': {}, '../../services/app-state.service': {},
     '../../services/api.service': {}, '../../services/kiosk-socket.service': {}, '../../services/storage.service': {},
     '../../services/app-version': { appVersion: () => '1.3.6' },
+    '../../plugins/kiosk-lockdown.plugin': {KioskLockdown:{getStatus:async()=>({deviceOwner:true,locked:true,requested:true,recoveryOverride:false,message:'Kiosk lockdown active'})}},
     '../../plugins/kiosk-webview.plugin': {}, '../../plugins/network-monitor.plugin': {},
     '../../plugins/app-update.plugin': {}, '../../plugins/display-mode.plugin': {},
   }, { navigator: { onLine: true } });
@@ -135,4 +144,17 @@ test('heartbeat includes native local interfaces separately from API source IP',
   assert.equal(sent.networkInterfaces[0].ipv4Addresses[0], '172.16.99.25');
   assert.equal(sent.networkInterfaces[0].active,true);
   assert.equal('ipAddress' in sent,false);
+  assert.equal(sent.lockdownStatus.locked,true);
+  assert.equal(sent.lockdownStatus.deviceOwner,true);
+});
+
+test('settings emergency unlock delegates password verification to native and displays its result',async()=>{
+ let requests=0;
+ const {SettingsPage}=load('src/app/pages/settings/settings.page.ts',{
+  '@angular/core':{Component:()=>value=>value,HostListener:()=>()=>{},ViewChildren:()=>()=>{}},
+  '@ionic/angular':{},'@capacitor/core':{Capacitor:{getPlatform:()=> 'android'}},
+  ionicons:{addIcons(){}},'ionicons/icons':{},'../../services/app-state.service':{},'../../plugins/wifi-settings.plugin':{},
+  '../../plugins/kiosk-lockdown.plugin':{KioskLockdown:{requestEmergencyUnlock:async()=>{requests++;return {unlocked:true,message:'Recovery override active'};}}},
+ });
+ const page=new SettingsPage({});await page.emergencyUnlock();assert.equal(requests,1);assert.equal(page.saving,false);assert.equal(page.message,'Recovery override active');
 });

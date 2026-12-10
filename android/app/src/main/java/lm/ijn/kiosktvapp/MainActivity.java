@@ -21,6 +21,7 @@ public class MainActivity extends BridgeActivity {
 
   @Override
   public void onCreate(Bundle savedInstanceState) {
+    registerPlugin(com.kiosktvapp.KioskLockdownPlugin.class);
     registerPlugin(com.kiosktvapp.WifiSettingsPlugin.class);
     registerPlugin(com.kiosktvapp.KioskWebViewPlugin.class);
     registerPlugin(com.kiosktvapp.DeviceNamePlugin.class);
@@ -59,6 +60,7 @@ public class MainActivity extends BridgeActivity {
   @Override
   public void onResume() {
     super.onResume();
+    KioskLockdown.apply(this);
     acquireWifiLock();
   }
 

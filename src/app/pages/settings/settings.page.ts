@@ -1,3 +1,4 @@
+import { KioskLockdown } from '../../plugins/kiosk-lockdown.plugin';
 import { AfterViewInit, Component, ElementRef, HostListener, QueryList, ViewChildren } from '@angular/core';
 import { IonicModule } from '@ionic/angular';
 import { Capacitor } from '@capacitor/core';
@@ -29,6 +30,7 @@ export class SettingsPage implements AfterViewInit {
 
   @HostListener('window:keydown', ['$event'])
   onKeydown(event: KeyboardEvent): void {
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
     const controls = this.focusRows?.toArray().map(row => row.nativeElement)
       .filter(control => !control.matches(':disabled')) ?? [];
     const direction = ['ArrowDown', 'ArrowRight'].includes(event.key) ? 1
@@ -59,6 +61,16 @@ export class SettingsPage implements AfterViewInit {
     } finally {
       this.saving = false;
     }
+  }
+
+  async emergencyUnlock(): Promise<void> {
+    if (this.saving) return;
+    this.saving = true;
+    try {
+      const result = await KioskLockdown.requestEmergencyUnlock();
+      this.message = result.message;
+    } catch { this.message = 'Emergency unlock unavailable. Install the updated APK or use ADB recovery.'; }
+    finally { this.saving = false; }
   }
 
   close(): void {

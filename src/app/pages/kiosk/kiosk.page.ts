@@ -1,3 +1,4 @@
+import { KioskLockdown } from '../../plugins/kiosk-lockdown.plugin';
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { Capacitor } from '@capacitor/core';
@@ -305,6 +306,8 @@ export class KioskPage implements OnInit, OnDestroy {
     try {
       const pendingReason = await this.storage.getPendingDisconnectReason();
       const sequence = ++this.heartbeatSequence;
+      const lockdownStatus = Capacitor.getPlatform() === 'android'
+        ? await KioskLockdown.getStatus().catch(() => undefined) : undefined;
       const res = await this.api.heartbeat(creds, {
         sessionId: APP_SESSION_ID,
         sessionStartedAt: APP_SESSION_STARTED_AT,
@@ -318,6 +321,7 @@ export class KioskPage implements OnInit, OnDestroy {
         appVersion: appVersion(),
         networkType: this.networkStatus.networkType,
         networkInterfaces: this.networkStatus.interfaces ?? [],
+        lockdownStatus,
         ssid: this.networkStatus.ssid,
         wifiPolicyStatus: this.networkStatus.wifiPolicyStatus,
         networkState: override.networkState ?? this.networkStatus.networkState,
@@ -461,6 +465,12 @@ export class KioskPage implements OnInit, OnDestroy {
   }
 
   private async applyRuntimeConfig(config: DeviceConfig): Promise<void> {
+    if (Capacitor.getPlatform() === 'android') {
+      try {
+        const status = await KioskLockdown.setEnabled({enabled: config.kioskLockdown === true});
+        if (config.kioskLockdown && !status.locked) console.warn('[lockdown]', status.message);
+      } catch (error) { console.warn('[lockdown] policy unavailable', error); }
+    }
     const targetUrl = this.appState.homepage();
     if (targetUrl && targetUrl !== this.url && targetUrl !== 'about:blank') {
       await this.showUrl(targetUrl);

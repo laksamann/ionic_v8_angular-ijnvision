@@ -17,9 +17,8 @@
         <p>Check the network and server URL, then restart the app.</p>
       </div>
     </div>
-  } @else if (appState.settingsOpen()) {
-    <app-settings></app-settings>
   } @else {
-    <app-kiosk></app-kiosk>
+    <app-kiosk [style.display]="appState.settingsOpen() ? 'none' : 'block'"></app-kiosk>
+    @if (appState.settingsOpen()) { <app-settings></app-settings> }
   }
 </ion-app>

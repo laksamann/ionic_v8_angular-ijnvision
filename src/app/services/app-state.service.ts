@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core';
+import { KioskWebView } from '../plugins/kiosk-webview.plugin';
 import { Injectable, signal } from '@angular/core';
 import { StorageService } from './storage.service';
 import { ApiService } from './api.service';
@@ -22,6 +24,7 @@ const DEFAULT_CONFIG: DeviceConfig = {
   rotationDegrees: 0,
   displayResolution: 'auto',
   contentTheme: 'light',
+  kioskLockdown: false,
   allowedSsids: [],
 };
 
@@ -177,6 +180,7 @@ export class AppStateService {
       rotationDegrees: [0, 90, 180, 270].includes(candidate.rotationDegrees) ? candidate.rotationDegrees : 0,
       displayResolution: typeof candidate.displayResolution === 'string' && /^(auto|\d{3,5}x\d{3,5})$/.test(candidate.displayResolution) ? candidate.displayResolution : 'auto',
       contentTheme: candidate.contentTheme === 'dark' ? 'dark' : 'light',
+      kioskLockdown: candidate.kioskLockdown === true,
       allowedSsids: Array.isArray(candidate.allowedSsids)
         ? [...new Set(candidate.allowedSsids.filter((ssid): ssid is string => typeof ssid === 'string').map((ssid) => ssid.trim()).filter(Boolean))]
         : [],
@@ -231,9 +235,11 @@ export class AppStateService {
 
   openSettings(): void {
     this.settingsOpen.set(true);
+    if (Capacitor.getPlatform() === 'android') void KioskWebView.hide().catch(() => {});
   }
 
   closeSettings(): void {
     this.settingsOpen.set(false);
+    if (Capacitor.getPlatform() === 'android') void KioskWebView.show({}).catch(() => {});
   }
 }
